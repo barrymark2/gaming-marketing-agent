@@ -28,25 +28,35 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Run marketing agent
-        env:
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          GEMINI_MODEL: gemini-3.5-flash-lite
-        run: python agent.py
-
       - name: Save generated posts
+        shell: bash
         run: |
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-            git add content/
+          git add content/
+          if git diff --cached --quiet; then
+            echo "No new content."
+            exit 0
+          fi
 
-            if git diff --cached --quiet; then
-              echo "No new content."
+          git commit -m "Generate daily game marketing posts"
+
+          for attempt in 1 2 3 4 5; do
+            git fetch origin main
+            git rebase origin/main
+
+            if git push origin HEAD:main; then
+              echo "Posts uploaded successfully."
               exit 0
             fi
 
-            git commit -m "Generate daily game marketing posts"
+            echo "Push attempt $attempt failed. Retrying..."
+            sleep 3
+          done
+
+          echo "Could not push after 5 attempts."
+          exit 1
 
             git fetch origin main
             git rebase origin/main
