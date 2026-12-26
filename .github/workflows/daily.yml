@@ -1,4 +1,3 @@
-
 name: Daily Gaming Marketing Agent
 
 on:
@@ -21,12 +20,18 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
+          ref: main
           fetch-depth: 0
 
       - name: Setup Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+
+      - name: Run marketing agent
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: python agent.py
 
       - name: Save generated posts
         shell: bash
@@ -43,21 +48,13 @@ jobs:
           git commit -m "Generate daily game marketing posts"
 
           for attempt in 1 2 3 4 5; do
-            git fetch origin main
-            git rebase origin/main
-
-            if git push origin HEAD:main; then
+            if git pull --rebase -X theirs origin main && git push origin HEAD:main; then
               echo "Posts uploaded successfully."
               exit 0
             fi
-
-            echo "Push attempt $attempt failed. Retrying..."
+            echo "Attempt $attempt failed. Retrying..."
             sleep 3
           done
 
           echo "Could not push after 5 attempts."
           exit 1
-
-            git fetch origin main
-            git rebase origin/main
-            git push origin HEAD:main
