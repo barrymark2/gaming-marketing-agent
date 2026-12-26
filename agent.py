@@ -1,7 +1,9 @@
 
 import os
 import json
+import time
 import urllib.request
+import urllib.error
 from datetime import datetime
 from zoneinfo import ZoneInfo
 from pathlib import Path
@@ -17,62 +19,36 @@ GAMES = [
     ("AppleDrop", "https://play.google.com/store/apps/details?id=com.design.apple"),
 ]
 
-PLATFORMS = {
-    "Facebook": """
-Write a friendly Facebook post.
-Use a strong opening, natural language and a clear download invitation.
-Include the Google Play link and 3-5 relevant hashtags.
-""",
-    "Instagram": """
-Write an engaging Instagram caption.
-Use short paragraphs, an attractive opening and relevant emojis.
-Include a download invitation and 5-8 relevant hashtags.
-Include the Google Play link in the caption.
-""",
-    "TikTok": """
-Create a TikTok content package:
-1. A short caption with a strong hook.
-2. A 15-second video idea with 3 simple scenes.
-3. A short on-screen text suggestion.
-4. A call to action and 4-5 hashtags.
-Do not claim that a video has been created.
-"""
-}
+PLATFORMS = ["Facebook", "Instagram", "TikTok"]
 
 def generate_campaign():
-    game_list = "\n".join(
-        f"- {name}: {url}" for name, url in GAMES
-    )
-
-    platform_instructions = "\n".join(
-        f"\n{platform}:\n{instructions}"
-        for platform, instructions in PLATFORMS.items()
-    )
+    games = "\n".join(f"{n}: {u}" for n, u in GAMES)
 
     prompt = f"""
-You are a professional mobile game marketing agency.
+Create 15 original English marketing drafts.
+Five games, three platforms each.
 
-Create 15 original marketing drafts:
-one for each of 5 games on each of 3 platforms.
+Games:
+{games}
 
-GAMES:
-{game_list}
+Platforms: Facebook, Instagram, TikTok.
 
-PLATFORMS:
-{platform_instructions}
+For every game create:
+### Game name
+#### Facebook
+A natural post, download link and 3-5 hashtags.
+#### Instagram
+An engaging caption, emojis, download link and hashtags.
+#### TikTok
+A short caption, 15-second video idea in 3 scenes,
+on-screen text, CTA and hashtags.
 
-STRICT RULES:
-- Write in natural, professional English.
-- Do not invent gameplay features, awards, ratings or player numbers.
-- Use only the game name and its official Google Play link.
-- Make every draft different.
-- Do not write fake reviews or fake testimonials.
-- Do not claim that a video or image already exists.
-- Keep Facebook and Instagram captions concise.
-- Make TikTok ideas practical for a short mobile video.
-- Include the correct game's Google Play link.
-- Return Markdown with clear headings for each game and platform.
-- Return only the finished campaign.
+Rules:
+- Do not invent game features, awards or statistics.
+- Make all posts different and human-sounding.
+- Use the correct Google Play link for each game.
+- Do not create fake reviews or testimonials.
+- Return Markdown only.
 """
 
     url = (
@@ -83,22 +59,44 @@ STRICT RULES:
     payload = {
         "contents": [{"parts": [{"text": prompt}]}],
         "generationConfig": {
-            "temperature": 0.85,
-            "maxOutputTokens": 10000
+            "temperature": 0.8,
+            "maxOutputTokens": 8192
         }
     }
 
-    request = urllib.request.Request(
-        url,
-        data=json.dumps(payload).encode("utf-8"),
-        headers={"Content-Type": "application/json"},
-        method="POST"
-    )
+    data = json.dumps(payload).encode("utf-8")
 
-    with urllib.request.urlopen(request, timeout=180) as response:
-        result = json.loads(response.read().decode("utf-8"))
+    for attempt in range(6):
+        request = urllib.request.Request(
+            url,
+            data=data,
+            headers={"Content-Type": "application/json"},
+            method="POST"
+        )
 
-    return result["candidates"][0]["content"]["parts"][0]["text"]
+        try:
+            with urllib.request.urlopen(request, timeout=180) as response:
+                result = json.loads(response.read().decode("utf-8"))
+
+            return result["candidates"][0]["content"]["parts"][0]["text"]
+
+        except urllib.error.HTTPError as error:
+            details = error.read().decode("utf-8", errors="replace")
+            if error.code not in (408, 429, 500, 502, 503, 504):
+                raise RuntimeError(
+                    f"Gemini API error {error.code}: {details}"
+                )
+
+            if attempt == 5:
+                raise RuntimeError(
+                    f"Gemini unavailable after 6 attempts: {details}"
+                )
+
+            wait = 2 ** (attempt + 1)
+            print(f"Gemini error {error.code}. Retrying in {wait}s...")
+            time.sleep(wait)
+
+    raise RuntimeError("Campaign generation failed.")
 
 
 def main():
@@ -119,13 +117,12 @@ Date: {date_text}
 
 Platforms: Facebook, Instagram, TikTok
 Games: 5
-Total drafts: 15
+Expected drafts: 15
 
 {campaign}
 """
 
     filename.write_text(document, encoding="utf-8")
-
     print(f"Campaign saved: {filename}")
 
 
